@@ -10,12 +10,14 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 
 export const TEST_EMAIL = process.env.TEST_EMAIL ?? "e2e-test@fundiapp.co.za";
-// NOT a brand string. This is the password of an existing Supabase auth
-// account (TEST_EMAIL). The rebrand deliberately left it alone: renaming the
-// literal cannot rename the stored credential, it would just break E2E login
-// wherever secrets.TEST_PASSWORD is unset. Rotate it in Supabase first if you
-// ever want to change it.
-export const TEST_PASSWORD = process.env.TEST_PASSWORD ?? "FundiE2E_Test#2026";
+// The dedicated test-account credential is a secret, not a source default.
+// Fail before any production-facing E2E operation if it was not configured.
+function requireTestPassword(): string {
+  const password = process.env.TEST_PASSWORD;
+  if (!password) throw new Error("TEST_PASSWORD must be supplied securely via an environment variable");
+  return password;
+}
+export const TEST_PASSWORD = requireTestPassword();
 // Canonical host, with www. Bare notho.co.za 301s to www, and every redirect
 // hop is charged against the splash-screen timeouts the specs below rely on.
 export const BASE_URL =
