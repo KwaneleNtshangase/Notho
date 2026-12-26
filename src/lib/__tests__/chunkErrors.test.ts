@@ -25,6 +25,13 @@ describe("isChunkLoadError", () => {
     expect(isChunkLoadError(err)).toBe(true);
   });
 
+  it("recovers from the missing Turbopack module factory reported on Safari", () => {
+    expect(isChunkLoadError(new Error(
+      "Module 123 was instantiated because it was required from module 456, but the module factory is not available. It might have been deleted in an HMR update."
+    ))).toBe(true);
+    expect(isChunkLoadError("the module factory is not available")).toBe(true);
+  });
+
   it("matches webpack's message and its error name", () => {
     expect(isChunkLoadError(new Error("Loading chunk 472 failed."))).toBe(true);
     const named = new Error("something opaque");
@@ -51,6 +58,7 @@ describe("isChunkLoadError", () => {
     expect(isChunkLoadError(new TypeError("x is not a function"))).toBe(false);
     // A lesson that happens to talk about chunking must not be swallowed.
     expect(isChunkLoadError(new Error("chunk size must be positive"))).toBe(false);
+    expect(isChunkLoadError(new Error("module factory threw an invalid argument error"))).toBe(false);
   });
 
   it("survives non-Error throws", () => {
