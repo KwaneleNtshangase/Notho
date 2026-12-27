@@ -11,7 +11,7 @@
     "test:unit": "vitest run",
     "test:calc": "node scripts/calculator-self-check.js",
     "test:ui": "playwright test --ui",
-    "test:smoke": "playwright test --project='Desktop Chrome' e2e/01-auth.spec.ts e2e/02-lesson-flow.spec.ts",
+    "test:smoke": "playwright test --project='Desktop Chrome' e2e/02-lesson-flow.spec.ts && playwright test --project='Auth Desktop Chrome' --no-deps e2e/01-auth.spec.ts",
     "test:report": "playwright show-report",
     "test:health": "node scripts/health-check.js",
     "scan:answers": "node scripts/answer-pattern-scan.mjs",

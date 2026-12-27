@@ -17,6 +17,15 @@ name: E2E Tests — Notho
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+# A shared dedicated test account cannot safely support concurrent runs
+# because the real sign-out test revokes all its sessions.
+concurrency:
+  group: notho-production-e2e
+  cancel-in-progress: false
+
 jobs:
   e2e:
     name: Playwright E2E (${{ matrix.project }})
@@ -84,3 +93,47 @@ jobs:
           name: playwright-videos-${{ matrix.project }}
           path: test-results/
           retention-days: 7
+
+
+  auth:
+    name: Playwright E2E (Auth Desktop Chrome)
+    # The real global sign-out must happen only after all authenticated
+    # desktop and mobile tests have finished, even if those tests failed.
+    needs: e2e
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install npm dependencies
+        run: npm install
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: playwright-${{ runner.os }}-
+      - name: Install Chromium and system dependencies
+        run: npx playwright install --with-deps chromium
+      - name: Run real sign-in and sign-out scenarios
+        run: npx playwright test --project="Auth Desktop Chrome" --no-deps
+        env:
+          BASE_URL: ${{ secrets.BASE_URL || 'https://www.notho.co.za' }}
+          TEST_EMAIL: ${{ secrets.TEST_EMAIL || 'e2e-test@fundiapp.co.za' }}
+          TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
+          TEST_SUPABASE_URL: ${{ secrets.TEST_SUPABASE_URL }}
+          TEST_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.TEST_SUPABASE_SERVICE_ROLE_KEY }}
+      - name: Upload Playwright HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-Auth Desktop Chrome
+          path: playwright-report/
+          retention-days: 14

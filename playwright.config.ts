@@ -4,6 +4,9 @@ import { defineConfig, devices } from "@playwright/test";
 const AUTH_STATE = "e2e/.auth/user.json";
 /** Matched by the setup project, ignored by every other project. */
 const SETUP_FILE = /auth\.setup\.ts/;
+// Real sign-out revokes refresh tokens for this shared test user across devices.
+// Never run these scenarios concurrently with the cached-session projects.
+const AUTH_SPEC = /01-auth\.spec\.ts/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -51,6 +54,12 @@ export default defineConfig({
     // why: Supabase rate-limits /auth/v1/token, and a per-test sign-in blows
     // through that limit in a single CI run.
     { name: "setup", testMatch: SETUP_FILE },
+    {
+      name: "Auth Desktop Chrome",
+      testMatch: AUTH_SPEC,
+      use: { ...devices["Desktop Chrome"], storageState: { cookies: [], origins: [] } },
+      dependencies: ["Desktop Chrome", "Mobile Safari (iPhone 14)", "Mobile Chrome (Pixel 7)"],
+    },
 
     // testIgnore is not optional. testDir picks up every spec in ./e2e, so
     // without it auth.setup.ts runs a second time inside each browser project —
@@ -58,19 +67,19 @@ export default defineConfig({
     // storageState already applied, which is not what it was written for.
     {
       name: "Desktop Chrome",
-      testIgnore: SETUP_FILE,
+      testIgnore: [SETUP_FILE, AUTH_SPEC],
       use: { ...devices["Desktop Chrome"], storageState: AUTH_STATE },
       dependencies: ["setup"],
     },
     {
       name: "Mobile Safari (iPhone 14)",
-      testIgnore: SETUP_FILE,
+      testIgnore: [SETUP_FILE, AUTH_SPEC],
       use: { ...devices["iPhone 14"], storageState: AUTH_STATE },
       dependencies: ["setup"],
     },
     {
       name: "Mobile Chrome (Pixel 7)",
-      testIgnore: SETUP_FILE,
+      testIgnore: [SETUP_FILE, AUTH_SPEC],
       use: { ...devices["Pixel 7"], storageState: AUTH_STATE },
       dependencies: ["setup"],
     },
