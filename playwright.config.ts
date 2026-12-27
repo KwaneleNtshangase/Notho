@@ -58,6 +58,7 @@ export default defineConfig({
       name: "Auth Desktop Chrome",
       testMatch: AUTH_SPEC,
       use: { ...devices["Desktop Chrome"], storageState: { cookies: [], origins: [] } },
+      dependencies: ["Desktop Chrome", "Mobile Safari (iPhone 14)", "Mobile Chrome (Pixel 7)"],
     },
 
     // testIgnore is not optional. testDir picks up every spec in ./e2e, so
