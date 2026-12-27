@@ -308,30 +308,18 @@ export async function signIn(page: Page) {
   await resetServerHearts();
   await page.goto(BASE_URL, { waitUntil: "domcontentloaded", timeout: 60_000 });
 
-  // Already authenticated via cached storageState? Nothing to do.
+  // Wait for the authenticated shell OR the current and legacy landing
+  // sign-in control. isVisible({ timeout }) does not wait in Playwright;
+  // treating it as a wait sent hydrated sessions down the old login path.
   const shell = page.locator(".app-container").first();
-  if (await shell.isVisible({ timeout: 8_000 }).catch(() => false)) return;
-  // Splash animation can take 20-25s on slow CI runners — wait for the landing page or form directly.
-  const signInButton = page.locator('button', { hasText: /I Already Have an Account/i }).first();
-  // Try to wait for the landing screen button; if visible, click it.
-  try {
-    await signInButton.waitFor({ state: "visible", timeout: 15_000 });
-    await signInButton.click();
-  } catch {
-    // The authenticated shell may have finished loading while we waited for a
-    // landing-page control that never appears for signed-in users.
-    if (await shell.isVisible().catch(() => false)) return;
-  }
-
+  const signInButton = page.getByRole("button", { name: /^(Sign in|I Already Have an Account)$/i }).first();
   const emailInput = page.locator('input[type="email"]').first();
-  try {
-    await emailInput.waitFor({ state: "visible", timeout: 15_000 });
-  } catch (error) {
-    // Re-check the authenticated state before treating a missing form as a
-    // failure. Mobile WebKit can finish hydration after the first shell wait.
-    if (await shell.isVisible().catch(() => false)) return;
-    throw error;
+  await expect(shell.or(signInButton).or(emailInput).first()).toBeVisible({ timeout: 30_000 });
+  if (await shell.isVisible()) return;
+  if (!(await emailInput.isVisible())) {
+    await signInButton.click();
   }
+  await expect(emailInput).toBeVisible({ timeout: 15_000 });
   await emailInput.fill(TEST_EMAIL);
   await page.locator('input[type="password"]').first().fill(TEST_PASSWORD);
   // Click the primary sign-in/up submit button (has data-testid="auth-submit")

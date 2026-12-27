@@ -56,34 +56,33 @@ test.describe("Profile & Settings", () => {
     }
   });
 
-  test("5.5 — Feedback modal opens from profile", async ({ page }) => {
-    const feedbackBtn = page.locator("button", { hasText: /Feedback|Send Feedback/i }).first();
-    if (await feedbackBtn.isVisible()) {
-      await feedbackBtn.click();
-      await page.waitForTimeout(400);
-      // Modal should appear with form fields
-      const subjectField = page.locator("input, textarea").first();
-      await expect(subjectField).toBeVisible({ timeout: 5_000 });
-    }
+  async function openSettings(page: import("@playwright/test").Page) {
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  }
+
+  test("5.5 — Feedback modal opens from profile settings", async ({ page }) => {
+    await openSettings(page);
+    await page.getByRole("button", { name: "Send Feedback", exact: true }).click();
+    await expect(page.getByPlaceholder("Brief summary of your feedback")).toBeVisible();
+    await expect(page.getByPlaceholder("Describe your issue or suggestion in detail...")).toBeVisible();
+    // Never submit real feedback from the production test account.
   });
 
   test("5.6 — FAQ section loads", async ({ page }) => {
-    const faqBtn = page.locator("button, a", { hasText: /FAQ|Help/i }).first();
-    if (await faqBtn.isVisible()) {
-      await faqBtn.click();
-      await page.waitForTimeout(400);
-      const faq = page.locator("text=FAQ, text=Frequently").first();
-      await expect(faq).toBeVisible({ timeout: 5_000 });
-    }
+    await openSettings(page);
+    await page.getByRole("button", { name: "FAQ & Help", exact: true }).click();
+    await expect(page.getByRole("button", { name: "What is a streak?", exact: true })).toBeVisible();
   });
 
-  test("5.7 — Legal pages load without crash", async ({ page }) => {
-    const legalBtn = page.locator("button, a", { hasText: /Privacy|Terms|Legal/i }).first();
-    if (await legalBtn.isVisible()) {
-      await legalBtn.click();
-      await page.waitForTimeout(400);
-      const error = page.locator("text=Something went wrong");
-      await expect(error).not.toBeVisible();
-    }
+  test("5.7 — Privacy and terms pages load without crash", async ({ page }) => {
+    await openSettings(page);
+    await page.getByRole("button", { name: "Privacy Policy", exact: true }).click();
+    await expect(page.getByText("1. General", { exact: true })).toBeVisible();
+    // The in-app legal viewer is a stateful subview of /settings.
+    await page.goto("/settings", { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "Terms of Service", exact: true }).click();
+    await expect(page.getByText("1. Acceptance of Terms", { exact: true })).toBeVisible();
+    await expect(page.getByText("Something went wrong", { exact: true })).not.toBeVisible();
   });
 });
