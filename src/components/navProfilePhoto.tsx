@@ -1,4 +1,5 @@
 "use client";
+import { isGoogleHosted } from "@/lib/googleHostedAvatar";
 import { LocalizedElement as I18nElement } from "@/i18n/LocalizedText";
 
 import { useLayoutEffect, useState } from "react";
@@ -34,15 +35,6 @@ function preloadAvatar(url: string) {
   img.decoding = "sync";
   img.src = url;
   if (typeof img.decode === "function") void img.decode().catch(() => undefined);
-}
-
-function isGoogleHosted(url: string): boolean {
-  try {
-    const host = new URL(url).hostname;
-    return host.endsWith("googleusercontent.com") || host.endsWith("ggpht.com") || host === "lh3.google.com";
-  } catch {
-    return false;
-  }
 }
 
 function paintHost(url: string | null) {

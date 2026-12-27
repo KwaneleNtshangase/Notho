@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import React from "react";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { getUserFromRequest } from "@/lib/apiAuth";
 import { createServiceSupabase } from "@/lib/supabaseServer";
@@ -174,7 +176,7 @@ export async function POST(req: NextRequest) {
     progress?.display_name?.trim() ||
     "Notho user";
 
-  // Fetch the Notho icon mark (public asset) and inline it as a data URI so the
+  // Read the bundled Notho icon mark and inline it as a data URI so the
   // PDF is self-contained. Graceful: if it fails, the report renders without it.
   //
   // Deliberately the ICON MARK, not /Logo.png. Two reasons:
@@ -187,12 +189,9 @@ export async function POST(req: NextRequest) {
   // cleanly on any background at any size.
   let logoDataUri: string | undefined;
   try {
-    const origin = req.nextUrl.origin;
-    const logoRes = await fetch(`${origin}/notho-icon.png`);
-    if (logoRes.ok) {
-      const buf = Buffer.from(await logoRes.arrayBuffer());
-      logoDataUri = `data:image/png;base64,${buf.toString("base64")}`;
-    }
+    // Never derive a server-side fetch target from an incoming Host header.
+    const buf = await readFile(join(process.cwd(), "public", "notho-icon.png"));
+    logoDataUri = `data:image/png;base64,${buf.toString("base64")}`;
   } catch {
     logoDataUri = undefined;
   }

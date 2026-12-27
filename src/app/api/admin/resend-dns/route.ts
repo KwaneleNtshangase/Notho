@@ -26,8 +26,21 @@ export async function GET(req: NextRequest) {
   if (!key) return NextResponse.json({ error: "RESEND_API_KEY not set" }, { status: 500 });
 
   const id = req.nextUrl.searchParams.get("id");
-  const resendUrl = id ? `https://api.resend.com/domains/${id}` : "https://api.resend.com/domains";
-  const r = await fetch(resendUrl, { headers: { Authorization: `Bearer ${key}` } });
-  const body = await r.json().catch(() => null);
-  return NextResponse.json({ status: r.status, body });
+  // Resend domain IDs are UUIDs, never arbitrary paths or URLs.
+  if (id !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    return NextResponse.json({ error: "Invalid domain ID" }, { status: 400 });
+  }
+  const resendUrl = new URL("https://api.resend.com/domains");
+  if (id) resendUrl.pathname += `/${id}`;
+  try {
+    const r = await fetch(resendUrl, {
+      headers: { Authorization: `Bearer ${key}` },
+      redirect: "error",
+      cache: "no-store",
+    });
+    const body = await r.json().catch(() => null);
+    return NextResponse.json({ status: r.status, body });
+  } catch {
+    return NextResponse.json({ error: "Resend unavailable" }, { status: 502 });
+  }
 }

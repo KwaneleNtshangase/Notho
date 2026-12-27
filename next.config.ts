@@ -41,7 +41,7 @@ const nextConfig: NextConfig = {
     : {}),
   outputFileTracingIncludes: {
     "/api/mock-attempts/**": ["./src/i18n/private/*.json", "./public/locales/*.json"],
-    "/api/budget/report": ["./public/locales/*.json", "./public/fonts/*.ttf"],
+    "/api/budget/report": ["./public/locales/*.json", "./public/fonts/*.ttf", "./public/notho-icon.png"],
   },
   serverExternalPackages: ["unpdf"],
   skipTrailingSlashRedirect: true,

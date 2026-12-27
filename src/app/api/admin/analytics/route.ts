@@ -159,7 +159,7 @@ export async function GET(req: NextRequest) {
   const { data, error } = await admin.rpc(fn, args);
 
   if (error) {
-    console.error(`[admin/analytics] ${view} failed:`, error.message);
+    console.error("[admin/analytics] query failed:", view, error.message);
     const missingFn = /(does not exist|schema cache)/i.test(error.message ?? "");
     return NextResponse.json(
       {
