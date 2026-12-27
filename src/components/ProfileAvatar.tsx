@@ -1,4 +1,5 @@
 "use client";
+import { isGoogleHosted } from "@/lib/googleHostedAvatar";
 import { LocalizedText as I18nText } from "@/i18n/LocalizedText";
 
 import React, { useEffect, useRef, useState } from "react";
@@ -36,15 +37,6 @@ function cacheChosen(url: string | null) {
   }
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("notho-avatar-changed", { detail: url }));
-  }
-}
-
-function isGoogleHosted(url: string): boolean {
-  try {
-    const host = new URL(url).hostname;
-    return host.endsWith("googleusercontent.com") || host.endsWith("ggpht.com") || host === "lh3.google.com";
-  } catch {
-    return false;
   }
 }
 
