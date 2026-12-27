@@ -12,6 +12,7 @@ import { analytics } from "@/lib/analytics";
 import { nativePlatformSync } from "@/lib/capacitorPlatform";
 import { deliverReadyFile, downloadBlobNow, saveReadyFile, shareFileAfterWait } from "@/lib/shareHandoff";
 import { sastToday } from "@/lib/dates";
+import { insertBudgetEntry } from "@/lib/budget/saveEntry";
 import { bumpWeeklyStats } from "@/lib/weeklyStats";
 import { monthAlignedDefaults, resolvePeriod, type PeriodPreset } from "@/lib/budget/report/period";
 import { defaultSpendRole, needsVsWantsSplit, type SpendRole } from "@/lib/budget/report/categories";
@@ -335,6 +336,7 @@ export function BudgetView() {
   const [addTo, setAddTo] = useState("");
   const [addDate, setAddDate] = useState(() => sastToday());
   const [saving, setSaving] = useState(false);
+  const [addSaveFailed, setAddSaveFailed] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -820,19 +822,31 @@ export function BudgetView() {
   const handleAdd = async () => {
     if (!addAmount || isNaN(Number(addAmount)) || Number(addAmount) <= 0) return;
 
+    setAddSaveFailed(false);
+    const failSave = () => {
+      setAddSaveFailed(true);
+      setSaving(false);
+    };
+
     // Transfer: money moved between accounts - stored with is_transfer=true and
     // excluded from income/expense everywhere. From → To kept in the description.
     if (addType === "transfer") {
       if (!addFrom.trim() || !addTo.trim()) return;
       setSaving(true);
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) { setSaving(false); return; }
-      const note = addDesc.trim();
-      const desc = `${addFrom.trim()} → ${addTo.trim()}${note ? ` · ${note}` : ""}`;
-      await supabase.from("budget_entries").insert({
-        user_id: user.id, type: "expense", category: "transfer",
-        amount: Number(addAmount), description: desc, entry_date: addDate, is_transfer: true,
-      });
+      try {
+        const { data: { user }, error: authError } = await supabase.auth.getUser();
+        if (authError || !user) { failSave(); return; }
+        const note = addDesc.trim();
+        const desc = `${addFrom.trim()} → ${addTo.trim()}${note ? ` · ${note}` : ""}`;
+        const { error } = await supabase.from("budget_entries").insert({
+          user_id: user.id, type: "expense", category: "transfer",
+          amount: Number(addAmount), description: desc, entry_date: addDate, is_transfer: true,
+        });
+        if (error) { failSave(); return; }
+      } catch {
+        failSave();
+        return;
+      }
       setSaving(false); setShowAdd(false);
       setAddAmount(""); setAddDesc(""); setAddFrom(""); setAddTo(""); setAddDate(sastToday());
       loadEntries();
@@ -841,20 +855,27 @@ export function BudgetView() {
 
     if (!addCategory) return;
     setSaving(true);
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) { setSaving(false); return; }
-    const { error: insertError } = await supabase.from("budget_entries").insert({
-      user_id: user.id, type: addType, category: addCategory,
-      amount: Number(addAmount), description: addDesc.trim() || null, entry_date: addDate,
-      account_id: addAccountId || null, entry_method: "manual",
-    });
-
-    if (insertError) {
-      // Fallback if new schema isn't deployed
-      await supabase.from("budget_entries").insert({
-        user_id: user.id, type: addType, category: addCategory,
+    let userId: string;
+    try {
+      const { data: { user }, error: authError } = await supabase.auth.getUser();
+      if (authError || !user) { failSave(); return; }
+      userId = user.id;
+      const baseEntry = {
+        user_id: userId, type: addType, category: addCategory,
         amount: Number(addAmount), description: addDesc.trim() || null, entry_date: addDate,
-      });
+      };
+      const result = await insertBudgetEntry(
+        () => supabase.from("budget_entries").insert({
+          ...baseEntry, account_id: addAccountId || null, entry_method: "manual",
+        }),
+        // Fall back only for a missing column, and never silently drop a
+        // selected bank account from a transaction.
+        addAccountId ? undefined : () => supabase.from("budget_entries").insert(baseEntry),
+      );
+      if (result.error) { failSave(); return; }
+    } catch {
+      failSave();
+      return;
     }
 
     if (addType === "expense" && budgetTargets[addCategory]) {
@@ -872,7 +893,7 @@ export function BudgetView() {
               "Content-Type": "application/json",
               Authorization: `Bearer ${token}`,
             },
-            body: JSON.stringify({ user_id: user.id, category: catLabel, pct }),
+            body: JSON.stringify({ user_id: userId, category: catLabel, pct }),
           }).catch(() => {});
         });
       }
@@ -1275,7 +1296,7 @@ export function BudgetView() {
             ))}
           </div>
           <button type="button"
-            onClick={() => { setAddType("expense"); setAddCategory(""); setAddAmount(""); setAddDesc(""); setAddDate(now.toISOString().slice(0, 10)); setShowAdd(true); }}
+            onClick={() => { setAddType("expense"); setAddCategory(""); setAddAmount(""); setAddDesc(""); setAddDate(now.toISOString().slice(0, 10)); setAddSaveFailed(false); setShowAdd(true); }}
             style={{ display: "flex", alignItems: "center", gap: 6, background: "var(--color-primary)", color: "white", border: "none", borderRadius: 10, padding: "8px 14px", fontWeight: 700, fontSize: 14, cursor: "pointer" }}>
             <Plus size={16} aria-hidden /> <I18nText source={" Add"} /></button>
         </div>
@@ -1448,7 +1469,7 @@ export function BudgetView() {
               <Wallet size={48} strokeWidth={1.2} style={{ color: "var(--color-border)", margin: "0 auto 12px" }} />
               <p style={{ fontWeight: 700, fontSize: 16, marginBottom: 8, color: "var(--color-text-primary)" }}><I18nText source={"No entries yet"} /></p>
               <p style={{ fontSize: 14, marginBottom: 20 }}><I18nText source={"Start by adding your income and expenses for {value0}."} values={[monthLabel]} /></p>
-              <button type="button" onClick={() => { setAddType("income"); setShowAdd(true); }} className="btn btn-primary" style={{ padding: "12px 28px" }}><I18nText source={"Add your first entry"} /></button>
+              <button type="button" onClick={() => { setAddType("income"); setAddSaveFailed(false); setShowAdd(true); }} className="btn btn-primary" style={{ padding: "12px 28px" }}><I18nText source={"Add your first entry"} /></button>
             </div>
           ) : (
             <>
@@ -2279,6 +2300,11 @@ export function BudgetView() {
               <input type="date" value={addDate} onChange={(e) => setAddDate(e.target.value)}
                 style={{ width: "100%", padding: "10px 14px", borderRadius: 10, border: "1px solid var(--color-border)", fontSize: 14, background: "var(--color-bg)", color: "var(--color-text-primary)", boxSizing: "border-box" as const }} />
             </div>
+            {addSaveFailed && (
+              <p role="alert" style={{ color: "var(--color-text-primary)", fontWeight: 600, fontSize: 13, marginBottom: 8 }}>
+                <I18nText source={"Could not confirm that this entry was saved. Check your transactions before trying again."} />
+              </p>
+            )}
             <button type="button" className="btn btn-primary" style={{ width: "100%", padding: 14, fontSize: 16 }}
               disabled={saving || !addAmount || Number(addAmount) <= 0 || (addType === "transfer" ? (!addFrom.trim() || !addTo.trim()) : !addCategory)} onClick={handleAdd}>
               <I18nText>{saving ? "Saving..." : addType === "transfer" ? "Save Transfer" : "Save Entry"}</I18nText>
