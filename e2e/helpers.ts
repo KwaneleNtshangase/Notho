@@ -353,23 +353,15 @@ export async function goToTab(page: Page, tab: NavTab | keyof typeof TAB_ALIASES
 
   // Prefer an exact accessible-name match so "Learn" doesn't match "Learn more",
   // and so the assertion survives icon/label restyling.
-  const byRole = page.getByRole("button", { name: target, exact: true }).first();
-  const byLink = page.getByRole("link", { name: target, exact: true }).first();
-  const byText = page.getByText(target, { exact: true }).first();
-
-  for (const locator of [byRole, byLink, byText]) {
-    if ((await locator.count()) > 0) {
-      await locator.click({ timeout: 10_000 });
-      await page.waitForTimeout(300);
-      return;
-    }
-  }
-
-  throw new Error(
-    `goToTab: no nav control found for "${target}"` +
-      (TAB_ALIASES[tab] ? ` (aliased from "${tab}")` : "") +
-      `. Nav labels may have changed — check MobileBottomNav/DesktopSidebar.`
-  );
+  // The app shell can mount before responsive navigation is visible. Scope to
+  // the actual nav and let Playwright wait rather than inspecting count once.
+  const nav = page.locator("nav.sidebar, nav.bottom-nav");
+  const control = nav.getByRole("button", { name: target, exact: true })
+    .or(nav.getByRole("link", { name: target, exact: true })).first();
+  await expect(control, `Expected visible navigation control: ${target}`).toBeVisible({ timeout: 30_000 });
+  await control.click();
+  // Retain a small layout settle time for the persistent tab transition.
+  await page.waitForTimeout(300);
 }
 
 /** Open the first available (non-locked) lesson and return its title */

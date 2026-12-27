@@ -2,6 +2,7 @@
  * Test Suite 3: Budget
  */
 import { test, expect } from "@playwright/test";
+import { randomUUID } from "node:crypto";
 import { signIn, goToTab } from "./helpers";
 
 test.describe("Budget", () => {
@@ -36,19 +37,25 @@ test.describe("Budget", () => {
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Income +", exact: true }).click();
 
-    const categoryBtn = dialog.getByRole("button", { name: /Salary|Business|Side Hustle|Other/i }).first();
-    if (await categoryBtn.isVisible()) {
-      await categoryBtn.click();
-    }
-
+    // The dedicated account is shared across projects. A unique transaction
+    // description proves this specific save, not a prior test's R5 000 total.
+    const description = `E2E income ${randomUUID()}`;
+    const categoryBtn = dialog.getByRole("button", { name: "Salary / Wages", exact: true });
+    await expect(categoryBtn).toBeVisible();
+    await categoryBtn.click();
     const amountInput = dialog.locator('input[type="number"]').first();
-    await amountInput.waitFor({ state: "visible", timeout: 5000 });
     await amountInput.fill("5000");
-
+    await dialog.getByPlaceholder("e.g. Woolworths, Uber").fill(description);
     const saveBtn = dialog.getByRole("button", { name: "Save Entry", exact: true });
+    await expect(saveBtn).toBeEnabled();
     await saveBtn.click();
-    await expect(page.getByText("Loading...", { exact: true })).toBeHidden({ timeout: 30_000 });
-    await expect(page.getByText(/R5[\s\u00a0]000/).first()).toBeVisible({ timeout: 10_000 });
+    await expect(dialog).toBeHidden({ timeout: 30_000 });
+    const saved = page.getByText(description, { exact: false }).first();
+    await expect(saved).toBeVisible({ timeout: 30_000 });
+    // Reopening the saved entry must show the same amount.
+    await saved.click();
+    const edit = page.getByRole("dialog");
+    await expect(edit.locator('input[type="number"]').first()).toHaveValue("5000");
   });
 
   test("3.4 — Year view loads with income/expenses chart", async ({ page }) => {
