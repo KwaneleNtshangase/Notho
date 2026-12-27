@@ -41,29 +41,14 @@ test.describe("Progress & Gamification", () => {
     await expect(hearts).toBeVisible({ timeout: 10_000 });
   });
 
-  test("4.5 — Leaderboard loads and shows real user names", async ({ page }) => {
+  test("4.5 — Retired leaderboard URLs redirect to Learn without crashing", async ({ page }) => {
+    // The leaderboard was deliberately parked in production (418ccce). Old
+    // bookmarks must still work, but the retired leaderboard UI must not be
+    // required to exist or be restored just to satisfy a stale test.
     await page.goto("/leaderboard", { waitUntil: "domcontentloaded" });
-    await expect(
-      page.getByRole("heading", { name: /Leaderboard|This week's learners/i })
-    ).toBeVisible();
-    await page.waitForTimeout(1500);
-    // Names should appear — check they're NOT all "Learner XXXX"
-    const entries = page.locator(".leaderboard-entry, [data-rank]");
-    if ((await entries.count()) > 0) {
-      // Check at least one entry text content
-      const text = await entries.first().textContent();
-      expect(text).toBeTruthy();
-    }
-    // Check no crash
-    const errorMsg = page.locator("text=Something went wrong");
-    await expect(errorMsg).not.toBeVisible();
-  });
-
-  test("4.6 — Weekly learners page loads without crash", async ({ page }) => {
-    await page.goto("/leaderboard", { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(1000);
-    const error = page.locator("text=Something went wrong, text=Error loading");
-    await expect(error).not.toBeVisible();
+    await expect(page).toHaveURL(/\/learn(?:[/?#]|$)/);
+    await expect(page.locator(".app-container").first()).toBeVisible();
+    await expect(page.getByText("Something went wrong", { exact: true })).not.toBeVisible();
   });
 
   test("4.7 — Level progression is visible", async ({ page, isMobile }) => {

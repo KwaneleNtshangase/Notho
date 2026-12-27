@@ -65,7 +65,7 @@ jobs:
         env:
           BASE_URL: ${{ secrets.BASE_URL || 'https://www.notho.co.za' }}
           TEST_EMAIL: ${{ secrets.TEST_EMAIL || 'e2e-test@fundiapp.co.za' }}
-          TEST_PASSWORD: ${{ secrets.TEST_PASSWORD || 'FundiE2E_Test#2026' }}
+          TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
           TEST_SUPABASE_URL: ${{ secrets.TEST_SUPABASE_URL }}
           TEST_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.TEST_SUPABASE_SERVICE_ROLE_KEY }}
 

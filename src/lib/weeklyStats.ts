@@ -85,6 +85,7 @@ export function writeWeeklyStats(userId: string | null, stats: WeeklyStats): voi
 
 export function clearWeeklyStats(userId: string | null): void {
   if (typeof window === "undefined" || !userId) return;
+  recent.delete(userId);
   try {
     localStorage.removeItem(statsKey(userId));
   } catch {
@@ -92,22 +93,79 @@ export function clearWeeklyStats(userId: string | null): void {
   }
 }
 
-/** Push local stats to the server merge RPC; returns the merged result. */
+// Coalesce identical writes while they are in flight. Repeated visits to the
+// Budget/Calculator tabs also produce the same day-set payload; only skip a
+// recent identical bump after the server confirmed it, never after a failure.
+const RECENT_SYNC_MS = 60_000;
+const pending = new Map<string, Promise<WeeklyStats | null>>();
+const recent = new Map<string, { signature: string; at: number }>();
+
+function signature(stats: WeeklyStats): string {
+  return JSON.stringify({
+    ...stats,
+    days: [...stats.days].sort(),
+    budgetDays: [...stats.budgetDays].sort(),
+    calculatorDays: [...stats.calculatorDays].sort(),
+  });
+}
+
+/** Apply the same monotonic merge as the server, including local changes made
+ * while an RPC was pending. An older response cannot erase newer progress. */
+function mergeSameWeek(a: WeeklyStats, b: WeeklyStats): WeeklyStats {
+  const union = (x: string[], y: string[]) => [...new Set([...x, ...y])].sort();
+  return {
+    weekKey: a.weekKey,
+    lessonsCompleted: Math.max(a.lessonsCompleted, b.lessonsCompleted),
+    xpEarned: Math.max(a.xpEarned, b.xpEarned),
+    perfectLessons: Math.max(a.perfectLessons, b.perfectLessons),
+    advancedLessons: Math.max(a.advancedLessons, b.advancedLessons),
+    days: union(a.days, b.days),
+    budgetDays: union(a.budgetDays, b.budgetDays),
+    calculatorDays: union(a.calculatorDays, b.calculatorDays),
+    lastLessonDay: a.lastLessonDay > b.lastLessonDay ? a.lastLessonDay : b.lastLessonDay,
+  };
+}
+
+/** Push local stats to the server merge RPC; returns the merged result. Explicit
+ * sync requests always pull fresh server state unless an identical RPC is pending. */
 export async function syncWeeklyStats(
   userId: string,
   local: WeeklyStats
 ): Promise<WeeklyStats | null> {
-  const { data, error } = await supabase.rpc("merge_weekly_stats", {
-    p_user_id: userId,
-    p_week_key: local.weekKey,
-    p_stats: local,
-  });
-  if (error) return null;
-  const res = data as { ok?: boolean; stats?: Partial<WeeklyStats> } | null;
-  if (!res?.ok || !res.stats) return null;
-  const merged = sanitize(res.stats, local.weekKey);
-  writeWeeklyStats(userId, merged);
-  return merged;
+  const sig = signature(local);
+  const key = JSON.stringify([userId, sig]);
+  const existing = pending.get(key);
+  if (existing) return existing;
+
+  const request = (async () => {
+    try {
+      const { data, error } = await supabase.rpc("merge_weekly_stats", {
+        p_user_id: userId,
+        p_week_key: local.weekKey,
+        p_stats: local,
+      });
+      if (error) return null;
+      const res = data as { ok?: boolean; stats?: Partial<WeeklyStats> } | null;
+      if (!res?.ok || !res.stats) return null;
+      if (local.weekKey !== sastSundayDate() ||
+          (res.stats.weekKey && res.stats.weekKey !== local.weekKey)) return null;
+      const server = sanitize(res.stats, local.weekKey);
+      const merged = mergeSameWeek(server, readWeeklyStats(userId));
+      // Only record what the server actually confirmed, not unacknowledged local bumps.
+      recent.set(userId, { signature: signature(server), at: Date.now() });
+      writeWeeklyStats(userId, merged);
+      return merged;
+    } catch {
+      // RPC transport failures are retried by later explicit syncs or bumps.
+      return null;
+    }
+  })();
+  pending.set(key, request);
+  try {
+    return await request;
+  } finally {
+    if (pending.get(key) === request) pending.delete(key);
+  }
 }
 
 export type WeeklyStatsBump = {
@@ -141,6 +199,12 @@ export function bumpWeeklyStats(userId: string | null, bump: WeeklyStatsBump): W
     lastLessonDay: bump.lessonDayToday ? today : cur.lastLessonDay,
   };
   writeWeeklyStats(userId, next);
-  if (userId) void syncWeeklyStats(userId, next);
+  if (userId) {
+    const confirmed = recent.get(userId);
+    const elapsed = confirmed ? Date.now() - confirmed.at : Infinity;
+    if (!confirmed || confirmed.signature !== signature(next) || elapsed < 0 || elapsed >= RECENT_SYNC_MS) {
+      void syncWeeklyStats(userId, next);
+    }
+  }
   return next;
 }

@@ -10,12 +10,14 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 
 export const TEST_EMAIL = process.env.TEST_EMAIL ?? "e2e-test@fundiapp.co.za";
-// NOT a brand string. This is the password of an existing Supabase auth
-// account (TEST_EMAIL). The rebrand deliberately left it alone: renaming the
-// literal cannot rename the stored credential, it would just break E2E login
-// wherever secrets.TEST_PASSWORD is unset. Rotate it in Supabase first if you
-// ever want to change it.
-export const TEST_PASSWORD = process.env.TEST_PASSWORD ?? "FundiE2E_Test#2026";
+// The dedicated test-account credential is a secret, not a source default.
+// Fail before any production-facing E2E operation if it was not configured.
+function requireTestPassword(): string {
+  const password = process.env.TEST_PASSWORD;
+  if (!password) throw new Error("TEST_PASSWORD must be supplied securely via an environment variable");
+  return password;
+}
+export const TEST_PASSWORD = requireTestPassword();
 // Canonical host, with www. Bare notho.co.za 301s to www, and every redirect
 // hop is charged against the splash-screen timeouts the specs below rely on.
 export const BASE_URL =
@@ -306,30 +308,18 @@ export async function signIn(page: Page) {
   await resetServerHearts();
   await page.goto(BASE_URL, { waitUntil: "domcontentloaded", timeout: 60_000 });
 
-  // Already authenticated via cached storageState? Nothing to do.
+  // Wait for the authenticated shell OR the current and legacy landing
+  // sign-in control. isVisible({ timeout }) does not wait in Playwright;
+  // treating it as a wait sent hydrated sessions down the old login path.
   const shell = page.locator(".app-container").first();
-  if (await shell.isVisible({ timeout: 8_000 }).catch(() => false)) return;
-  // Splash animation can take 20-25s on slow CI runners — wait for the landing page or form directly.
-  const signInButton = page.locator('button', { hasText: /I Already Have an Account/i }).first();
-  // Try to wait for the landing screen button; if visible, click it.
-  try {
-    await signInButton.waitFor({ state: "visible", timeout: 15_000 });
-    await signInButton.click();
-  } catch {
-    // The authenticated shell may have finished loading while we waited for a
-    // landing-page control that never appears for signed-in users.
-    if (await shell.isVisible().catch(() => false)) return;
-  }
-
+  const signInButton = page.getByRole("button", { name: /^(Sign in|I Already Have an Account)$/i }).first();
   const emailInput = page.locator('input[type="email"]').first();
-  try {
-    await emailInput.waitFor({ state: "visible", timeout: 15_000 });
-  } catch (error) {
-    // Re-check the authenticated state before treating a missing form as a
-    // failure. Mobile WebKit can finish hydration after the first shell wait.
-    if (await shell.isVisible().catch(() => false)) return;
-    throw error;
+  await expect(shell.or(signInButton).or(emailInput).first()).toBeVisible({ timeout: 30_000 });
+  if (await shell.isVisible()) return;
+  if (!(await emailInput.isVisible())) {
+    await signInButton.click();
   }
+  await expect(emailInput).toBeVisible({ timeout: 15_000 });
   await emailInput.fill(TEST_EMAIL);
   await page.locator('input[type="password"]').first().fill(TEST_PASSWORD);
   // Click the primary sign-in/up submit button (has data-testid="auth-submit")

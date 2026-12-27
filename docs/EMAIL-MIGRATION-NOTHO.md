@@ -185,10 +185,9 @@ bash scripts/check-resend-dns.sh
 
 ### Not swept, on purpose
 
-- `e2e-test@fundiapp.co.za` / `FundiE2E_Test#2026` in `e2e/helpers.ts` and
-  `e2e-tests.yml` — a real Supabase auth account. Renaming the literal cannot
-  rename the stored credential; it would just break E2E sign-in. Rotate the
-  account in Supabase first if you want these to change.
+- The dedicated `e2e-test@fundiapp.co.za` Supabase test account still uses the
+  legacy email address. Its password must be rotated in Supabase and supplied
+  via the `TEST_PASSWORD` GitHub Actions secret; never commit it to source or docs.
 - `src/app/api/feedback-test/route.ts` now probes **both** domains, so one run
   tells you whether the new addresses receive *and* whether the Step 3
   forwarders still fire.

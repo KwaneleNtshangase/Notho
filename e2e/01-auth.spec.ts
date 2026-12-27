@@ -27,7 +27,7 @@ test.describe("Authentication", () => {
   test("1.2 — Sign-in form is visible before login", async ({ page }) => {
     await page.goto(BASE_URL);
     // Splash can take 20-25s on CI mobile runners — wait for the landing screen directly.
-    const signInButton = page.locator('button', { hasText: /I Already Have an Account/i }).first();
+    const signInButton = page.getByRole("button", { name: /^(Sign in|I Already Have an Account)$/i }).first();
     await signInButton.waitFor({ state: "visible", timeout: 30_000 });
     await signInButton.click();
     
@@ -38,7 +38,7 @@ test.describe("Authentication", () => {
   test("1.3 — Wrong password shows error", async ({ page }) => {
     await page.goto(BASE_URL);
     // Wait for splash to finish and land on landing page
-    const signInButton = page.locator('button', { hasText: /I Already Have an Account/i }).first();
+    const signInButton = page.getByRole("button", { name: /^(Sign in|I Already Have an Account)$/i }).first();
     await signInButton.waitFor({ state: "visible", timeout: 30_000 });
     await signInButton.click();
     
@@ -79,7 +79,7 @@ test.describe("Authentication", () => {
     await signOutBtn.waitFor({ state: "visible", timeout: 10_000 });
     await signOutBtn.click();
     // Should return to auth/landing screen
-    const signInButton = page.locator('button', { hasText: /I Already Have an Account/i }).first();
+    const signInButton = page.getByRole("button", { name: /^(Sign in|I Already Have an Account)$/i }).first();
     await expect(signInButton).toBeVisible({ timeout: 15_000 });
   });
 });

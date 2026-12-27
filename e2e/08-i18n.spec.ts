@@ -24,96 +24,103 @@ async function noOverflow(page: import('@playwright/test').Page) {
   expect(layout.fits, JSON.stringify(layout)).toBe(true);
 }
 
-test('all languages, persistence, accessible sign-in and English recovery', async ({ page }, testInfo) => {
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
-  await page.goto('/learn');
-  const selector = page.getByRole('combobox');
-  await expect(selector).toHaveValue('en');
-  await expect(page.getByRole('complementary', { name: 'Translation status' })).toHaveCount(0);
-  await expect(selector.locator('option')).toHaveCount(11);
-  await expect(selector.locator('option[value=en]')).toHaveText('English');
-  for (const locale of LOCALES.filter(code => code !== 'en')) {
-    await selector.selectOption(locale);
-    await expect(page.locator('html')).toHaveAttribute('lang', `${locale}-ZA`);
-    await expect(selector.locator(`option[value=${locale}]`)).toHaveText(`${LOCALE_NAMES[locale]} (under review)`);
-    await expect(page.getByRole('complementary', { name: localizeString(locale, 'Translation status') })).toContainText('(under review)');
-    await expect(page.getByRole('button', { name: translate(locale, 'auth.createAccount'), exact: true })).toBeVisible();
-    await expect(page.getByText('About these translations', { exact: true })).toHaveCount(0);
-    await expect(page.getByText(translate(locale, 'settings.draftNotice'), { exact: true })).toHaveCount(0);
+// These five scenarios exercise the signed-out landing/sign-in surface.
+// The main production browser matrix otherwise inherits a signed-in session.
+test.describe('Signed-out language flows', () => {
+  test.use({ storageState: { cookies: [], origins: [] }, serviceWorkers: 'block' });
+
+  test('all languages, persistence, accessible sign-in and English recovery', async ({ page }, testInfo) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto('/learn');
+    const selector = page.getByRole('combobox');
+    await expect(selector).toHaveValue('en');
+    await expect(page.getByRole('complementary', { name: 'Translation status' })).toHaveCount(0);
+    await expect(selector.locator('option')).toHaveCount(11);
+    await expect(selector.locator('option[value=en]')).toHaveText('English');
+    for (const locale of LOCALES.filter(code => code !== 'en')) {
+      await selector.selectOption(locale);
+      await expect(page.locator('html')).toHaveAttribute('lang', `${locale}-ZA`);
+      await expect(selector.locator(`option[value=${locale}]`)).toHaveText(`${LOCALE_NAMES[locale]} (under review)`);
+      await expect(page.getByRole('complementary', { name: localizeString(locale, 'Translation status') })).toContainText('(under review)');
+      await expect(page.getByRole('button', { name: translate(locale, 'auth.createAccount'), exact: true })).toBeVisible();
+      await expect(page.getByText('About these translations', { exact: true })).toHaveCount(0);
+      await expect(page.getByText(translate(locale, 'settings.draftNotice'), { exact: true })).toHaveCount(0);
+      await noOverflow(page);
+    }
+    await page.reload();
+    await expect(selector).toHaveValue('ts');
+    await selector.selectOption('af');
+    await page.getByRole('button', { name: 'Meld aan', exact: true }).click();
+    await expect(page.locator('input[type=email]')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Wys wagwoord', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Wys wagwoord', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Versteek wagwoord', exact: true })).toBeVisible();
     await noOverflow(page);
-  }
-  await page.reload();
-  await expect(selector).toHaveValue('ts');
-  await selector.selectOption('af');
-  await page.getByRole('button', { name: 'Meld aan', exact: true }).click();
-  await expect(page.locator('input[type=email]')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Wys wagwoord', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Wys wagwoord', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Versteek wagwoord', exact: true })).toBeVisible();
-  await noOverflow(page);
-  await page.screenshot({ path: testInfo.outputPath('afrikaans-signin.png'), fullPage: true });
-  await page.getByRole('button', { name: 'Switch to English', exact: true }).click();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en-ZA');
-  await expect(page.getByRole('complementary', { name: 'Translation status' })).toHaveCount(0);
-  await expect(selector).toHaveValue('en');
-  expect(errors).toEqual([]);
-});
-
-test('translation feedback captures context locally and dialog supports Escape', async ({ page }) => {
-  await page.goto('/learn');
-  await page.getByRole('combobox').selectOption('af');
-  await page.getByRole('button', { name: 'Rapporteer ’n vertaling'.replace('’', "'") }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
-  await page.getByLabel(localizeString('af', 'Phrase shown')).fill('Leer');
-  await page.getByLabel(localizeString('af', 'Suggested correction or explanation (optional)')).fill('Test feedback only');
-  const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: localizeString('af', 'Download feedback'), exact: true }).click();
-  const download = await downloadPromise;
-  const stream = await download.createReadStream();
-  const chunks: Buffer[] = [];
-  for await (const chunk of stream!) chunks.push(Buffer.from(chunk));
-  const report = JSON.parse(Buffer.concat(chunks).toString());
-  expect(report).toMatchObject({ locale: 'af', screen: '/learn', phrase: 'Leer', source: 'Learn', key: 'messages:nav.learn', status: 'needs-review' });
-  await page.keyboard.press('Escape');
-  await expect(dialog).not.toBeVisible();
-  await expect(page.getByRole('button', { name: "Rapporteer 'n vertaling" })).toBeFocused();
-});
-
-test('invalid saved locale falls back to English', async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem('notho-locale', 'sasl');
-    document.cookie = 'notho_locale=tn;path=/';
+    await page.screenshot({ path: testInfo.outputPath('afrikaans-signin.png'), fullPage: true });
+    await page.getByRole('button', { name: 'Switch to English', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en-ZA');
+    await expect(page.getByRole('complementary', { name: 'Translation status' })).toHaveCount(0);
+    await expect(selector).toHaveValue('en');
+    expect(errors).toEqual([]);
   });
-  await page.goto('/learn');
-  await expect(page.getByRole('combobox')).toHaveValue('en');
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en-ZA');
-  await expect.poll(() => page.evaluate(() => document.cookie.split('; ').find(value => value.startsWith('notho_locale=')))).toBe('notho_locale=en');
-});
 
-test('unavailable bulk pack retains usable navigation and English recovery', async ({ page }) => {
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
-  await page.route('**/locales/*.json', route => route.fulfill({ status: 503, body: 'Unavailable' }));
-  await page.goto('/learn');
-  await page.getByRole('combobox').selectOption('af');
-  await expect(page.getByRole('button', { name: translate('af', 'auth.createAccount'), exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Switch to English', exact: true }).click();
-  await expect(page.getByRole('combobox')).toHaveValue('en');
-  expect(errors).toEqual([]);
-});
-
-test('restricted storage does not crash language switching', async ({ page }) => {
-  await page.addInitScript(() => {
-    const original = Storage.prototype.setItem;
-    Storage.prototype.setItem = function(key, value) { if (key === 'notho-locale') throw new DOMException('Restricted', 'SecurityError'); original.call(this, key, value); };
+  test('translation feedback captures context locally and dialog supports Escape', async ({ page }) => {
+    await page.goto('/learn');
+    await page.getByRole('combobox').selectOption('af');
+    await page.getByRole('button', { name: 'Rapporteer ’n vertaling'.replace('’', "'") }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await page.getByLabel(localizeString('af', 'Phrase shown')).fill('Leer');
+    await page.getByLabel(localizeString('af', 'Suggested correction or explanation (optional)')).fill('Test feedback only');
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: localizeString('af', 'Download feedback'), exact: true }).click();
+    const download = await downloadPromise;
+    const stream = await download.createReadStream();
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream!) chunks.push(Buffer.from(chunk));
+    const report = JSON.parse(Buffer.concat(chunks).toString());
+    expect(report).toMatchObject({ locale: 'af', screen: '/learn', phrase: 'Leer', source: 'Learn', key: 'messages:nav.learn', status: 'needs-review' });
+    await page.keyboard.press('Escape');
+    await expect(dialog).not.toBeVisible();
+    await expect(page.getByRole('button', { name: "Rapporteer 'n vertaling" })).toBeFocused();
   });
-  await page.goto('/learn');
-  await page.getByRole('combobox').selectOption('xh');
-  await expect(page.locator('html')).toHaveAttribute('lang', 'xh-ZA');
-  await page.getByRole('button', { name: 'Switch to English' }).click();
-  await expect(page.getByRole('combobox')).toHaveValue('en');
+
+  test('invalid saved locale falls back to English', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('notho-locale', 'sasl');
+      document.cookie = 'notho_locale=tn;path=/';
+    });
+    await page.goto('/learn');
+    await expect(page.getByRole('combobox')).toHaveValue('en');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en-ZA');
+    await expect.poll(() => page.evaluate(() => document.cookie.split('; ').find(value => value.startsWith('notho_locale=')))).toBe('notho_locale=en');
+  });
+
+  test('unavailable bulk pack retains usable navigation and English recovery', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/locales/*.json', route => route.fulfill({ status: 503, body: 'Unavailable' }));
+    await page.goto('/learn');
+    await page.getByRole('combobox').selectOption('af');
+    await expect(page.getByRole('button', { name: translate('af', 'auth.createAccount'), exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Switch to English', exact: true }).click();
+    await expect(page.getByRole('combobox')).toHaveValue('en');
+    expect(errors).toEqual([]);
+  });
+
+  test('restricted storage does not crash language switching', async ({ page }) => {
+    await page.addInitScript(() => {
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) { if (key === 'notho-locale') throw new DOMException('Restricted', 'SecurityError'); original.call(this, key, value); };
+    });
+    await page.goto('/learn');
+    await page.getByRole('combobox').selectOption('xh');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'xh-ZA');
+    await page.getByRole('button', { name: 'Switch to English' }).click();
+    await expect(page.getByRole('combobox')).toHaveValue('en');
+  });
+
 });
 
 test('authenticated settings, navigation, course and lesson screens', async ({ page }, testInfo) => {

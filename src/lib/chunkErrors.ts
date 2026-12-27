@@ -25,10 +25,12 @@
  * Turbopack (Next 16) says "Failed to load chunk X from module Y"; webpack says
  * "Loading chunk N failed" and tags the error `ChunkLoadError`. Safari and
  * Firefox phrase a failed `import()` differently again, and those arrive with no
- * useful `name`, so the message is all we have to go on.
+ * useful `name`, so the message is all we have to go on. Turbopack can also
+ * report that a module factory is not available when an older runtime
+ * encounters a newer deployment.
  */
 const CHUNK_ERROR_MESSAGE =
-  /(failed to load chunk|loading chunk \S+ failed|loading css chunk|chunkloaderror|importing a module script failed|error loading dynamically imported module|failed to fetch dynamically imported module)/i;
+  /(failed to load chunk|loading chunk \S+ failed|loading css chunk|chunkloaderror|importing a module script failed|error loading dynamically imported module|failed to fetch dynamically imported module|\bmodule factory is not available\b)/i;
 
 /** True when this error is a failed chunk fetch rather than a real app bug. */
 export function isChunkLoadError(error: unknown): boolean {
